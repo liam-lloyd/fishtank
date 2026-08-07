@@ -142,6 +142,7 @@
   <button class="btn" id="bCrab" title="Add a crab">🦀</button>
   <button class="btn" id="bHorse" title="Add a seahorse">🐴</button>
   <button class="btn" id="bPlant" title="Plant seaweed">🌱</button>
+  <button class="btn" id="bClothes" title="Drop a costume">👗</button>
   <button class="btn" id="bDay" title="Day / night: cycle, always day, always night">🌗</button>
   <button class="btn" id="bLog" title="What's new">📜</button>
   <button class="btn" id="bStats" title="Tank statistics">📊</button>
@@ -154,6 +155,16 @@
     <button class="close" id="logClose" title="Close">✕</button>
     <h2>🐠 What's New</h2>
     <p class="sub">A little aquarium that keeps growing.</p>
+
+    <h3>👗 Dressing up <span class="date">· Aug 7, 2026</span></h3>
+    <ul>
+      <li>Costumes now <b>flutter down from the surface</b> now and then. There are twenty to find: 🩰 a ballerina's tutu and tiara, 🎉 a party hat, 🏴‍☠️ a pirate hat with an eyepatch, 👑 a crown, 🤡 clown hair, 🔴 a clown nose, 🥋 a champion's belt, ☂️ an umbrella, 🤪 a propeller beanie, 🃏 a jester's hat, 🎀 a bow tie, 🧣 a scarf, 🧥 a coat, 🦸 a superhero cape, 🛟 a life ring, 🤿 a snorkel and mask, 🧢 a baseball cap with a fish on it, 🥅 a fishing net, 🎩 a top hat, and 🧙 a wizard's hat.</li>
+      <li>Any fish that isn't already dressed will <b>dash over and put one on</b>, then wear it for the rest of its life. Tap a fish to see its costume on the info card.</li>
+      <li>🦀 <b>Crabs dress up too</b> — a grown crab that spots a costume on the sand will scuttle over and claim it.</li>
+      <li>When a dressed-up fish <b>starves or gets eaten</b>, its costume <b>comes loose</b> right where it went — ready for somebody else to find and wear.</li>
+      <li>New 👗 button drops a costume into the tank whenever you feel like a dressing-up party.</li>
+      <li>Clothes are found, not inherited: babies are born in their birthday suits, and <b>nothing ever hatches out of a costume</b>.</li>
+    </ul>
 
     <h3>🍅 Rolling baby crabs <span class="date">· Jun 8, 2026</span></h3>
     <ul>
@@ -365,6 +376,10 @@ const Sound = (() => {
         setTimeout(() => tone(f, 0.18, "triangle", 0.10), i * 55));
       setTimeout(() => tone(1047, 0.4, "sine", 0.07, 880), 300);
     },
+    dressUp() { // a fish slipping into a costume it found
+      tone(520, 0.09, "triangle", 0.10, 780);
+      setTimeout(() => tone(880, 0.14, "sine", 0.09, 1180), 80);
+    },
     ghostWail() { // eerie sigh as the pirate ghost drifts upward
       tone(260, 0.7, "sine", 0.035, 180);
       setTimeout(() => tone(200, 0.5, "sine", 0.025, 170), 380);
@@ -467,6 +482,7 @@ const crabs = [];
 const eggs = [];     // crab eggs resting on the sand, waiting to hatch
 const seahorses = [];
 const foods = [];
+const garments = [];  // loose costumes drifting down / resting on the sand
 const bubbles = [];
 const hearts = [];   // floating heart particles when friends/babies happen
 const chomps = [];   // brief bite-bursts when the turtle eats an enemy
@@ -488,6 +504,7 @@ const stats = {
   eggsLaid: 0, crabFood: 0, shinies: 0,
   whales: 0, jellies: 0, penguins: 0,
   treasures: 0,
+  clothesFallen: 0, clothesWorn: 0, clothesDropped: 0,
 };
 
 const FLOOR = () => H - 46;   // sandy bottom line
@@ -536,12 +553,25 @@ class Fish {
     this.digging = 0;             // >0: dig in progress (seconds remaining)
     this.sandEmit = 0;            // countdown to next sand particle burst
     this.rings = new Set();       // arm indices (0-7) wearing a gold ring
+    // the costume it found and put on, if any. Clothes are worn, not inherited:
+    // every fish is born in its birthday suit, and this never enters the genes.
+    this.costume = null;
   }
 
   get len() {
     // shrink away as the turtle gulps it down
     const gulp = this.eatenT > 0 ? clamp(this.eatenT / 0.4, 0, 1) : 1;
     return this.baseLen * this.grow * this.fed * gulp;
+  }
+
+  // body height, once the silhouette gene has stretched or squashed the aspect
+  get bodyH() {
+    const g = this.genes;
+    let aspect = g.aspect;
+    if (g.shape === "long") aspect *= 0.7;
+    if (g.shape === "tall") aspect *= 1.4;
+    if (g.shape === "kite") aspect *= 1.15;
+    return this.len * aspect;
   }
 
   nearestFood() {
@@ -551,6 +581,32 @@ class Fish {
       if (d < bd) { bd = d; best = f; }
     }
     return best;
+  }
+
+  // the closest loose costume worth swimming over for — only if this fish
+  // isn't already dressed, and only once it's grown out of babyhood. Fish catch
+  // costumes up in open water; anything that sinks down to the sand belongs to
+  // the crabs, so both get a fair turn at the dressing-up box.
+  nearestGarment() {
+    if (this.costume || this.grow < 0.6) return null;
+    let best = null, bd = 170;
+    const crabPatch = FLOOR() - 130;
+    for (const g of garments) {
+      if (g.taken || g.y > crabPatch) continue;
+      const d = dist(this.x, this.y, g.x, g.y);
+      if (d < bd) { bd = d; best = g; }
+    }
+    return best;
+  }
+
+  wear(g) {
+    if (g.taken || this.costume) return;
+    g.taken = true;
+    this.costume = g.costume;
+    stats.clothesWorn++;
+    spawnEmoji(this.x, this.y - this.len * 0.7, 2, g.costume.emoji);
+    spawnHearts(this.x, this.y, 2, 120);
+    Sound.dressUp();
   }
 
   update(dt) {
@@ -645,6 +701,8 @@ class Fish {
 
     // --- hungry? chase food (a full fish leaves it be until it's peckish) ---
     const food = this.hunger > 0.3 ? this.nearestFood() : null;
+    // dinner first, dressing up second
+    const garb = food ? null : this.nearestGarment();
     if (food) {
       const d = dist(this.x, this.y, food.x, food.y) || 1;
       ax += ((food.x - this.x) / d) * 2.2;
@@ -656,6 +714,12 @@ class Fish {
         this.hunger = Math.max(0, this.hunger - 0.45); // and nicely full again
         this.provokeEnemies();                          // hungry onlookers get jealous
       }
+    } else if (garb) {
+      // --- an undressed fish makes a beeline for a loose costume ---
+      const d = dist(this.x, this.y, garb.x, garb.y) || 1;
+      ax += ((garb.x - this.x) / d) * 2.1;
+      ay += ((garb.y - this.y) / d) * 2.1;
+      if (d < this.len * 0.6) this.wear(garb);
     } else if (this.visiting && this.targetCastle) {
       // --- heading for a castle doorway to explore inside ---
       const door = this.targetCastle.door;
@@ -749,7 +813,7 @@ class Fish {
     this.vy += ay * dt + Math.sin(this.wobble * 0.5) * 0.05 * dt;
     // clamp speed
     const v = Math.hypot(this.vx, this.vy) || 1;
-    const max = food ? 2.4 : 1.6;
+    const max = (food || garb) ? 2.4 : 1.6;
     if (v > max) { this.vx = (this.vx / v) * max; this.vy = (this.vy / v) * max; }
     this.vy *= 0.985; // fish move more horizontally than vertically
 
@@ -871,20 +935,56 @@ class Fish {
     ctx.restore();
   }
 
+  // where each garment hangs off this body, in its own local (dir-flipped)
+  // frame. Fish and octopuses have very different silhouettes, so each maps
+  // the same set of anchor names onto its own anatomy.
+  costumeFit() {
+    const g = this.genes;
+    const u = this.len, wob = this.wobble;
+    if (g.kind === "octopus") {
+      const R = u * 0.55;
+      const er = R * 0.26 * g.eyeSize;
+      return {
+        // an octopus faces us square-on, like a crab, so garments that wrap the
+        // body lie across it rather than edge-on the way they do on a fish
+        u, wob, facing: "front", limb: hsl(g.hue, g.sat, g.light),
+        head:  { x: 0, y: -R * 1.06, w: R * 1.5, h: R * 1.5 },
+        hold:  { x: R * 0.92, y: -R * 0.3, w: R * 1.05, h: R * 1.05 },
+        neck:  { x: 0, y: R * 0.42, w: R * 1.2, h: R * 1.2 },
+        waist: { x: 0, y: R * 0.1, w: R * 1.9, h: R * 1.9 },
+        ring:  { x: 0, y: R * 0.15, w: R * 2.0, h: R * 2.0 },
+        body:  { x: 0, y: 0, w: R * 2.0, h: R * 2.3 },
+        back:  { x: -R * 0.55, y: -R * 0.15, w: R * 1.5, h: R * 1.5 },
+        nose:  { x: 0, y: -R * 0.02, w: R * 0.3, h: R * 0.3 },
+        eyes: [{ x: -R * 0.42, y: -R * 0.25, r: er }, { x: R * 0.42, y: -R * 0.25, r: er }],
+      };
+    }
+    const Bh = this.bodyH;
+    return {
+      u, wob, facing: "side", limb: hsl(g.hue, g.sat, g.light),
+      head:  { x: u * 0.26, y: -Bh * 0.4, w: u * 0.44, h: u * 0.44 },
+      hold:  { x: u * 0.26, y: -Bh * 0.4, w: u * 0.44, h: u * 0.44 },
+      neck:  { x: u * 0.16, y: 0, w: Bh * 0.95, h: Bh * 0.95 },
+      waist: { x: -u * 0.02, y: 0, w: Bh * 1.15, h: Bh * 1.15 },
+      ring:  { x: -u * 0.02, y: -Bh * 0.02, w: u * 0.92, h: Bh },
+      body:  { x: 0, y: 0, w: u, h: Bh },
+      back:  { x: -u * 0.24, y: -Bh * 0.12, w: u * 0.62, h: u * 0.62 },
+      nose:  { x: u * 0.47, y: Bh * 0.02, w: u * 0.18, h: u * 0.18 },
+      eyes: [{ x: u * 0.3, y: -Bh * 0.08, r: u * 0.08 * g.eyeSize }],
+    };
+  }
+
   draw() {
     if (this.inside) return; // hidden inside a castle
     this.drawGlow();
     if (this.genes.kind === "octopus") { this.drawOctopus(); return; }
     const g = this.genes;
     const L = this.len;
-    let aspect = g.aspect;
-    if (g.shape === "long") aspect *= 0.7;
-    if (g.shape === "tall") aspect *= 1.4;
-    if (g.shape === "kite") aspect *= 1.15;
-    const Bh = L * aspect;          // body height
+    const Bh = this.bodyH;          // body height
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.scale(this.dir, 1);
+    drawWornCostume(this, true);
     const tailSwish = Math.sin(this.wobble) * 0.35;
 
     const main = hsl(g.hue, g.sat, g.light);
@@ -1045,6 +1145,8 @@ class Fish {
       }
     }
 
+    drawWornCostume(this, false);
+
     ctx.restore();
   }
 
@@ -1060,6 +1162,7 @@ class Fish {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.scale(this.dir, 1);
+    drawWornCostume(this, true);
 
     // ---- tentacles (drawn first, behind the head) ----
     ctx.lineCap = "round";
@@ -1139,6 +1242,8 @@ class Fish {
     ctx.arc(0, R * 0.1, R * 0.28, 0.25, Math.PI - 0.25);
     ctx.stroke();
 
+    drawWornCostume(this, false);
+
     ctx.restore();
   }
 }
@@ -1174,6 +1279,586 @@ class Food {
 }
 
 /* =========================================================================
+   CLOTHES — costumes drift down from the surface, get worn by fish, and come
+   loose again when their wearer dies. A garment is only ever a garment: fish
+   are born from fish, never out of the dressing-up box.
+
+   Each garment is painted at the origin of an *anchor* on the wearer's body
+   (head, neck, waist, …), sized by that anchor's width `s`, in the fish's own
+   local frame — already translated and flipped so +x points forward. The very
+   same paint functions draw a garment floating loose in the water, so a tutu
+   on the sand looks exactly like the tutu a fish is wearing.
+   ========================================================================= */
+function paintStar(cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i / 10) * TAU;
+    const rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+function paintTutu(s) {
+  // a frilly disc of petals wrapping the waist, in two layers
+  const rx = s * 0.4, ry = s * 0.8, n = 12;
+  for (const [k, col] of [[1, "hsla(335,78%,72%,0.95)"], [0.72, "hsla(340,92%,90%,0.95)"]]) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU, am = (a0 + a1) / 2;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a0) * rx * k, Math.sin(a0) * ry * k);
+      ctx.quadraticCurveTo(Math.cos(am) * rx * k * 1.18, Math.sin(am) * ry * k * 1.18,
+                           Math.cos(a1) * rx * k, Math.sin(a1) * ry * k);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+  ctx.fillStyle = "hsla(330,72%,56%,0.92)";   // the leotard underneath
+  ctx.beginPath(); ctx.ellipse(0, 0, s * 0.13, s * 0.46, 0, 0, TAU); ctx.fill();
+}
+
+function paintTiara(s) {
+  ctx.fillStyle = "hsl(48,95%,70%)";
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.36, 0);
+  ctx.quadraticCurveTo(-s * 0.32, -s * 0.36, 0, -s * 0.44);
+  ctx.quadraticCurveTo(s * 0.32, -s * 0.36, s * 0.36, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "hsla(320,90%,88%,0.95)";
+  ctx.beginPath(); ctx.arc(0, -s * 0.3, s * 0.1, 0, TAU); ctx.fill();
+}
+
+function paintPartyHat(s) {
+  const h = s * 1.35;
+  const g = ctx.createLinearGradient(-s * 0.4, 0, s * 0.4, 0);
+  g.addColorStop(0, "hsl(200,85%,60%)");
+  g.addColorStop(0.5, "hsl(320,85%,66%)");
+  g.addColorStop(1, "hsl(48,95%,62%)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.4, 0); ctx.lineTo(0, -h); ctx.lineTo(s * 0.4, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "hsla(0,0%,100%,0.75)";
+  for (const [dx, dy] of [[-0.1, -0.3], [0.12, -0.55], [-0.05, -0.75]]) {
+    ctx.beginPath(); ctx.arc(dx * s, dy * h, s * 0.07, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = "hsl(48,95%,72%)";          // pompom on the point
+  ctx.beginPath(); ctx.arc(0, -h, s * 0.15, 0, TAU); ctx.fill();
+}
+
+function paintPirateHat(s) {
+  ctx.fillStyle = "#14161f";
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.72, s * 0.06);
+  ctx.quadraticCurveTo(-s * 0.42, -s * 0.78, 0, -s * 0.7);
+  ctx.quadraticCurveTo(s * 0.42, -s * 0.78, s * 0.72, s * 0.06);
+  ctx.quadraticCurveTo(0, s * 0.3, -s * 0.72, s * 0.06);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#f3f0e6";                  // skull
+  ctx.beginPath(); ctx.arc(0, -s * 0.3, s * 0.17, 0, TAU); ctx.fill();
+  ctx.fillRect(-s * 0.1, -s * 0.19, s * 0.2, s * 0.1);
+  ctx.fillStyle = "#14161f";
+  for (const sx of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(sx * s * 0.07, -s * 0.33, s * 0.05, 0, TAU); ctx.fill();
+  }
+}
+
+// the pirate's other half — an eyepatch, strapped back over the head
+function paintEyePatch(eyes) {
+  const e = eyes[eyes.length - 1];             // the forward-most eye
+  ctx.fillStyle = "#14161f";
+  ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * 1.55, e.r * 1.35, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = "#14161f";
+  ctx.lineWidth = Math.max(1, e.r * 0.32);
+  ctx.beginPath();
+  ctx.moveTo(e.x - e.r * 1.4, e.y - e.r * 1.0);
+  ctx.lineTo(e.x - e.r * 5.0, e.y - e.r * 1.5);
+  ctx.stroke();
+}
+
+function paintCrown(s) {
+  const h = s * 0.72;
+  ctx.fillStyle = "hsl(46,92%,58%)";
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.5, 0);
+  ctx.lineTo(-s * 0.5, -h * 0.5);
+  ctx.lineTo(-s * 0.25, -h * 0.16);
+  ctx.lineTo(0, -h);
+  ctx.lineTo(s * 0.25, -h * 0.16);
+  ctx.lineTo(s * 0.5, -h * 0.5);
+  ctx.lineTo(s * 0.5, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "hsl(52,100%,80%)";
+  ctx.fillRect(-s * 0.5, -h * 0.2, s, h * 0.2);
+  ctx.fillStyle = "hsl(350,85%,58%)";          // a ruby in the band
+  ctx.beginPath(); ctx.arc(0, -h * 0.1, s * 0.09, 0, TAU); ctx.fill();
+}
+
+function paintClownHair(s, wob) {
+  // rainbow puffs bursting out around the head
+  const puffs = [[-0.64, -0.08, 0.32, 0], [-0.5, -0.44, 0.26, 42], [0, -0.62, 0.24, 120],
+                 [0.5, -0.44, 0.26, 200], [0.66, -0.06, 0.3, 268]];
+  for (const [px, py, pr, hue] of puffs) {
+    ctx.fillStyle = hsl(hue, 85, 62);
+    ctx.beginPath();
+    ctx.arc(px * s, py * s + Math.sin(wob + px * 4) * s * 0.04, pr * s, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function paintClownNose(s) {
+  ctx.fillStyle = "hsl(2,88%,55%)";
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.85, 0, TAU); ctx.fill();
+  ctx.fillStyle = "hsla(0,0%,100%,0.55)";
+  ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.3, s * 0.26, 0, TAU); ctx.fill();
+}
+
+// The strap always runs round the wearer's middle, so which way it lies depends
+// on how we're looking at them: edge-on for a fish, straight across the front
+// for a crab or an octopus.
+function paintBelt(s, wob, h, fit) {
+  const square = fit && fit.facing === "front";
+  ctx.fillStyle = "hsl(22,45%,22%)";
+  ctx.beginPath();
+  if (square) ctx.ellipse(0, 0, s * 0.52, s * 0.14, 0, 0, TAU);
+  else ctx.ellipse(0, 0, s * 0.14, s * 0.52, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = "hsl(46,92%,58%)";           // big champion's buckle
+  ctx.beginPath(); ctx.roundRect(-s * 0.17, -s * 0.17, s * 0.34, s * 0.34, s * 0.08); ctx.fill();
+  ctx.fillStyle = "hsl(52,100%,84%)";
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.07, 0, TAU); ctx.fill();
+}
+
+// A fish has nothing to grip with, so its umbrella just rides above its head.
+// An octopus or a crab, though, gets to *hold* the thing — the shaft comes down
+// beside the body and a tentacle (or a claw) curls around it.
+function paintUmbrella(s, wob, h, fit) {
+  ctx.save();
+  ctx.rotate(Math.sin(wob * 0.5) * 0.12);
+  ctx.strokeStyle = "hsl(30,55%,52%)";          // the shaft, and a crooked handle
+  ctx.lineWidth = Math.max(1.5, s * 0.11);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.7);
+  ctx.lineTo(0, s * 0.85);
+  ctx.quadraticCurveTo(0, s * 1.15, -s * 0.28, s * 1.1);
+  ctx.stroke();
+  const r = s * 1.3;
+  const cols = ["hsl(0,80%,60%)", "hsl(48,95%,62%)", "hsl(205,85%,60%)", "hsl(140,60%,50%)"];
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = cols[i];
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.7);
+    ctx.arc(0, -s * 0.7, r, Math.PI + (i / 4) * Math.PI, Math.PI + ((i + 1) / 4) * Math.PI);
+    ctx.closePath(); ctx.fill();
+  }
+  // a tentacle or claw curled round the shaft, for wearers that have one
+  if (fit && fit.facing === "front") {
+    ctx.strokeStyle = fit.limb || "hsl(280,35%,45%)";
+    ctx.lineWidth = Math.max(2, s * 0.17);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, s * 0.52, s * 0.18, -2.5, 1.9);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintPropellerBeanie(s, wob) {
+  ctx.fillStyle = "hsl(205,75%,55%)";
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.46, Math.PI, TAU); ctx.fill();
+  ctx.fillStyle = "hsl(48,95%,62%)";
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.46, Math.PI, Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = "hsl(0,0%,25%)";
+  ctx.fillRect(-s * 0.035, -s * 0.66, s * 0.07, s * 0.24);
+  // the propeller, foreshortened as it spins
+  const spin = Math.abs(Math.cos(wob * 1.4));
+  ctx.fillStyle = "hsl(350,80%,58%)";
+  ctx.beginPath();
+  ctx.ellipse(0, -s * 0.68, s * 0.5 * spin + s * 0.05, s * 0.06, 0, 0, TAU);
+  ctx.fill();
+}
+
+function paintJesterHat(s, wob) {
+  const cols = ["hsl(275,65%,58%)", "hsl(140,60%,45%)", "hsl(48,95%,60%)"];
+  [[-1, -0.35], [0, -1], [1, -0.35]].forEach(([dx, dy], i) => {
+    const f = Math.sin(wob * 0.9 + i) * s * 0.1;
+    ctx.fillStyle = cols[i];
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.18, 0);
+    ctx.quadraticCurveTo(dx * s * 0.5, dy * s * 0.75, dx * s * 0.8 + f, dy * s * 0.92);
+    ctx.quadraticCurveTo(dx * s * 0.35, dy * s * 0.5, s * 0.18, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "hsl(46,92%,62%)";         // a bell on every point
+    ctx.beginPath(); ctx.arc(dx * s * 0.8 + f, dy * s * 0.92, s * 0.1, 0, TAU); ctx.fill();
+  });
+  ctx.fillStyle = "hsl(0,0%,96%)";             // ruffled band
+  ctx.beginPath(); ctx.ellipse(0, 0, s * 0.5, s * 0.11, 0, 0, TAU); ctx.fill();
+}
+
+// the two wings always splay out sideways, whichever way the wearer is facing —
+// a bow tie read end-on just looks like a lump
+function paintBowTie(s) {
+  ctx.fillStyle = "hsl(350,72%,50%)";
+  for (const sx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(sx * s * 0.34, -s * 0.24);
+    ctx.lineTo(sx * s * 0.34, s * 0.24);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = "hsl(350,60%,34%)";           // the knot
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.1, 0, TAU); ctx.fill();
+}
+
+function paintScarf(s, wob, h, fit) {
+  const square = fit && fit.facing === "front";
+  ctx.fillStyle = "hsl(350,70%,55%)";
+  ctx.beginPath();                             // the band, wrapped round the neck
+  if (square) ctx.ellipse(0, 0, s * 0.5, s * 0.16, 0, 0, TAU);
+  else ctx.ellipse(0, 0, s * 0.16, s * 0.5, 0, 0, TAU);
+  ctx.fill();
+  // the loose end, streaming away behind
+  const f = Math.sin(wob) * s * 0.16;
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.06, s * 0.06);
+  ctx.quadraticCurveTo(-s * 0.5, s * 0.22 + f, -s * 0.95, s * 0.44 + f * 1.6);
+  ctx.lineTo(-s * 0.78, s * 0.64 + f * 1.6);
+  ctx.quadraticCurveTo(-s * 0.4, s * 0.42 + f, 0, s * 0.26);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "hsl(200,65%,62%)";          // the knot
+  ctx.beginPath(); ctx.ellipse(0, square ? 0 : -s * 0.18, s * 0.15, s * 0.15, 0, 0, TAU); ctx.fill();
+}
+
+function paintCape(s, wob) {
+  const f = Math.sin(wob * 0.8) * s * 0.16;
+  ctx.fillStyle = "hsl(352,72%,46%)";
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.45);
+  ctx.quadraticCurveTo(-s * 0.7, -s * 0.5 + f, -s * 1.15, s * 0.15 + f);
+  ctx.quadraticCurveTo(-s * 0.75, s * 0.35 - f * 0.5, -s * 0.55, s * 0.78 + f);
+  ctx.quadraticCurveTo(-s * 0.25, s * 0.3, 0, s * 0.5);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "hsl(46,90%,58%)";           // fastened at the collar
+  ctx.beginPath(); ctx.ellipse(s * 0.05, -s * 0.4, s * 0.1, s * 0.22, 0, 0, TAU); ctx.fill();
+}
+
+/* The life ring floats flat on the water, so it rings the wearer *horizontally*
+   — from the side that's a wide, shallow ellipse. The far half is painted
+   behind the body and the near half in front, so the wearer sits through it. */
+function paintTubeArc(s, wob, a0, a1) {
+  const rx = s * 0.52, ry = rx * 0.3;
+  const bob = Math.sin(wob * 0.5) * s * 0.02;
+  ctx.save();
+  ctx.translate(0, bob);
+  ctx.lineWidth = rx * 0.34;
+  ctx.strokeStyle = "hsl(0,0%,97%)";
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, a0, a1); ctx.stroke();
+  ctx.strokeStyle = "hsl(2,82%,55%)";          // four red blocks around the ring
+  for (let i = 0; i < 4; i++) {
+    const b0 = (i / 4) * TAU + 0.3;
+    const c0 = Math.max(b0, a0), c1 = Math.min(b0 + 0.6, a1);
+    if (c1 > c0) { ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, c0, c1); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+const paintTubeBack = (s, wob) => paintTubeArc(s, wob, Math.PI, TAU);   // far side
+const paintTubeFront = (s, wob) => paintTubeArc(s, wob, 0, Math.PI);    // near side
+// lying loose it reads better face-on, as a proper round life ring
+function paintTubeLoose(u) {
+  const r = u * 0.46;
+  ctx.lineWidth = r * 0.42;
+  ctx.strokeStyle = "hsl(0,0%,97%)";
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = "hsl(2,82%,55%)";
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.3;
+    ctx.beginPath(); ctx.arc(0, 0, r, a, a + 0.6); ctx.stroke();
+  }
+}
+
+/* A buttoned coat. Rather than pasting a coat-shaped blob on top, this clips
+   to the wearer's own body so the cloth follows their silhouette, then adds the
+   parts that stand proud of it — collar, buttons, cuff. Fish are seen side-on,
+   so the coat wraps the back of the body and opens near the head; a crab faces
+   us square, so its coat closes down the middle instead. */
+function paintCoat(s, wob, h, fit) {
+  const rx = s * 0.5, ry = h * 0.5;
+  const square = fit && fit.facing === "front";
+  const openX = square ? 0 : rx * 0.3;      // where the coat's front edge falls
+  const CLOTH = "hsl(28,44%,42%)", SKIRT = "hsl(28,42%,34%)";
+  const TRIM = "hsl(26,40%,28%)", BELT = "hsl(24,46%,23%)", BRASS = "hsl(46,88%,64%)";
+  const btn = Math.max(0.8, ry * 0.09);
+
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx * 0.99, ry * 0.99, 0, 0, TAU); ctx.clip();
+  ctx.fillStyle = CLOTH;                    // the cloth, cut to the body
+  ctx.fillRect(-rx, -ry, rx + (square ? rx : openX), ry * 2);
+  ctx.fillStyle = SKIRT;                    // the skirt of the coat, below the belt
+  ctx.fillRect(-rx, ry * 0.18, rx * 2, ry);
+  ctx.fillStyle = BELT;
+  ctx.fillRect(-rx, ry * 0.02, rx * 2, ry * 0.18);
+  ctx.fillStyle = BRASS;                    // buckle
+  ctx.fillRect(openX - rx * 0.24, ry * 0.03, rx * 0.16, ry * 0.16);
+  ctx.fillStyle = TRIM;                     // a hem line at the very back
+  if (!square) ctx.fillRect(-rx, -ry, rx * 0.09, ry * 2);
+  ctx.restore();
+
+  // ---- collar: lapels standing proud of the body at the opening ----
+  ctx.fillStyle = TRIM;
+  for (const sy of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(openX - rx * 0.16, sy * ry * 0.06);
+    ctx.quadraticCurveTo(openX + rx * 0.2, sy * ry * 0.42, openX + rx * 0.1, sy * ry * 0.86);
+    ctx.quadraticCurveTo(openX - rx * 0.1, sy * ry * 0.6, openX - rx * 0.3, sy * ry * 0.52);
+    ctx.closePath(); ctx.fill();
+  }
+  // ---- brass buttons down the front ----
+  ctx.fillStyle = BRASS;
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath(); ctx.arc(openX - rx * 0.16, i * ry * 0.32, btn, 0, TAU); ctx.fill();
+  }
+  // ---- a turned-back cuff where the fin comes through ----
+  if (!square) {
+    ctx.fillStyle = TRIM;
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.1, ry * 0.52, rx * 0.15, ry * 0.19, 0.35, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function paintBaseballCap(s) {
+  ctx.fillStyle = "hsl(215,60%,42%)";
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.46, Math.PI, TAU); ctx.fill();
+  ctx.fillStyle = "hsl(215,55%,32%)";          // peak, out over the snout
+  ctx.beginPath(); ctx.ellipse(s * 0.36, 0, s * 0.44, s * 0.1, 0, 0, TAU); ctx.fill();
+  // the team badge: a little fish
+  ctx.fillStyle = "hsl(48,95%,66%)";
+  ctx.beginPath(); ctx.ellipse(s * 0.08, -s * 0.22, s * 0.13, s * 0.08, 0, 0, TAU); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.02, -s * 0.22);
+  ctx.lineTo(-s * 0.15, -s * 0.31);
+  ctx.lineTo(-s * 0.15, -s * 0.13);
+  ctx.closePath(); ctx.fill();
+}
+
+function paintFishingNet(s, wob, h) {
+  const rx = s * 0.6, ry = h * 0.62;
+  ctx.strokeStyle = "hsla(45,25%,90%,0.75)";
+  ctx.lineWidth = Math.max(1, s * 0.02);
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.stroke();
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.clip();
+  const m = Math.max(rx, ry);                  // the mesh, clipped to the net
+  for (let i = -6; i <= 6; i++) {
+    const o = i * s * 0.15;
+    ctx.beginPath(); ctx.moveTo(o - m, -m); ctx.lineTo(o + m, m); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(o - m, m); ctx.lineTo(o + m, -m); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = "hsl(20,80%,58%)";           // cork floats on the rim
+  for (const a of [-2.2, -0.9, 0.6]) {
+    ctx.beginPath(); ctx.arc(Math.cos(a) * rx, Math.sin(a) * ry, s * 0.055, 0, TAU); ctx.fill();
+  }
+}
+
+// the tube half of the snorkel — rises beside the head, bubbling gently
+function paintSnorkel(s, wob) {
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "hsl(30,12%,22%)";           // mouthpiece, curling forward
+  ctx.lineWidth = Math.max(1.2, s * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.26, s * 0.46);
+  ctx.quadraticCurveTo(-s * 0.02, s * 0.62, s * 0.12, s * 0.48);
+  ctx.stroke();
+  ctx.strokeStyle = "hsl(190,72%,50%)";          // the tube
+  ctx.lineWidth = Math.max(1.5, s * 0.14);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.26, s * 0.46);
+  ctx.quadraticCurveTo(-s * 0.4, -s * 0.1, -s * 0.3, -s * 0.78);
+  ctx.stroke();
+  ctx.strokeStyle = "hsl(350,70%,52%)";          // a band near the top
+  ctx.lineWidth = Math.max(1.5, s * 0.15);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.31, -s * 0.5); ctx.lineTo(-s * 0.3, -s * 0.62);
+  ctx.stroke();
+  // a couple of bubbles trickling out of the top
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.lineWidth = Math.max(1, s * 0.03);
+  for (let i = 0; i < 2; i++) {
+    const t = (wob * 0.35 + i * 0.5) % 1;
+    ctx.beginPath();
+    ctx.arc(-s * 0.3 + t * s * 0.12, -s * 0.86 - t * s * 0.5, s * (0.05 + t * 0.04), 0, TAU);
+    ctx.stroke();
+  }
+}
+
+// the mask half — a glass lens over each eye, strapped back over the head
+function paintDiveMask(eyes, u) {
+  const lw = Math.max(1, u * 0.03);
+  for (const e of eyes) {
+    ctx.fillStyle = "hsla(190,80%,74%,0.45)";
+    ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * 1.7, e.r * 1.45, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "hsl(350,70%,52%)";        // rubber rim
+    ctx.lineWidth = lw;
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";   // a glint on the glass
+    ctx.lineWidth = Math.max(1, u * 0.018);
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.15, -2.5, -1.4); ctx.stroke();
+  }
+  const e = eyes[0];                             // the strap, back over the head
+  ctx.strokeStyle = "hsl(350,70%,52%)";
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(e.x - e.r * 1.7, e.y - e.r * 0.45);
+  ctx.lineTo(e.x - e.r * 4.4, e.y - e.r * 1.15);
+  ctx.stroke();
+}
+
+function paintTopHat(s) {
+  const h = s * 1.15;
+  ctx.fillStyle = "#1b1f2b";
+  ctx.fillRect(-s * 0.36, -h, s * 0.72, h);
+  ctx.fillStyle = "#c02b4a";                   // hatband
+  ctx.fillRect(-s * 0.36, -h * 0.3, s * 0.72, h * 0.17);
+  ctx.fillStyle = "#11141d";
+  ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.12, 0, 0, TAU); ctx.fill();
+}
+
+function paintWizardHat(s, wob) {
+  const h = s * 1.7;
+  const tip = Math.sin(wob * 0.6) * s * 0.24;
+  ctx.fillStyle = "#3a2a7a";
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.42, 0);
+  ctx.quadraticCurveTo(-s * 0.2, -h * 0.6, tip, -h);
+  ctx.quadraticCurveTo(s * 0.2, -h * 0.55, s * 0.42, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#2a1e5c";
+  ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.14, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = "hsl(52,100%,78%)";
+  paintStar(-s * 0.1, -h * 0.35, s * 0.09);
+  paintStar(s * 0.12, -h * 0.6, s * 0.07);
+  paintStar(0, -h * 0.15, s * 0.06);
+}
+
+/* The dressing-up box. `anchor` names the spot on the body a garment is pinned
+   to. `front` paints over the wearer and `back` behind it — a cape is all
+   back, a life ring is both, everything else is just front. `extra` paints a
+   second piece somewhere else (a pirate's eyepatch, a ballerina's tiara), and
+   `iconScale`/`loose` size and shape the version drifting free in the water. */
+const COSTUMES = [
+  { id: "tutu", name: "Ballerina tutu", emoji: "🩰", anchor: "waist", front: paintTutu, iconScale: 0.9,
+    extra: (f) => { ctx.translate(f.head.x, f.head.y); paintTiara(f.head.w); },
+    looseExtra: (u) => { ctx.translate(0, -u * 0.52); paintTiara(u * 0.5); } },
+  { id: "party", name: "Party hat", emoji: "🎉", anchor: "head", front: paintPartyHat, iconScale: 0.9 },
+  { id: "pirate", name: "Pirate hat", emoji: "🏴‍☠️", anchor: "head", front: paintPirateHat, iconScale: 1.0,
+    extra: (f) => paintEyePatch(f.eyes) },
+  { id: "crown", name: "Crown", emoji: "👑", anchor: "head", front: paintCrown, iconScale: 1.1 },
+  { id: "clownHair", name: "Clown hair", emoji: "🤡", anchor: "head", front: paintClownHair, iconScale: 1.0 },
+  { id: "clownNose", name: "Clown nose", emoji: "🔴", anchor: "nose", front: paintClownNose, iconScale: 0.5 },
+  { id: "belt", name: "Champion's belt", emoji: "🥋", anchor: "waist", front: paintBelt, iconScale: 1.1 },
+  { id: "umbrella", name: "Umbrella", emoji: "☂️", anchor: "hold", front: paintUmbrella, iconScale: 0.7 },
+  { id: "beanie", name: "Propeller beanie", emoji: "🤪", anchor: "head", front: paintPropellerBeanie, iconScale: 1.1 },
+  { id: "jester", name: "Jester hat", emoji: "🃏", anchor: "head", front: paintJesterHat, iconScale: 1.0 },
+  { id: "bowTie", name: "Bow tie", emoji: "🎀", anchor: "neck", front: paintBowTie, iconScale: 1.2 },
+  { id: "scarf", name: "Scarf", emoji: "🧣", anchor: "neck", front: paintScarf, iconScale: 1.0 },
+  { id: "coat", name: "Coat", emoji: "🧥", anchor: "body", front: paintCoat, iconScale: 1.0 },
+  { id: "cape", name: "Superhero cape", emoji: "🦸", anchor: "back", back: paintCape, iconScale: 1.0 },
+  { id: "tube", name: "Life ring", emoji: "🛟", anchor: "ring", iconScale: 1.0,
+    back: paintTubeBack, front: paintTubeFront, loose: paintTubeLoose },
+  { id: "snorkel", name: "Snorkel", emoji: "🤿", anchor: "head", front: paintSnorkel, iconScale: 1.1,
+    extra: (f) => paintDiveMask(f.eyes, f.u),
+    looseExtra: (u) => paintDiveMask([{ x: u * 0.34, y: u * 0.2, r: u * 0.13 }], u) },
+  { id: "ballCap", name: "Baseball cap", emoji: "🧢", anchor: "head", front: paintBaseballCap, iconScale: 1.1 },
+  { id: "net", name: "Fishing net", emoji: "🥅", anchor: "body", front: paintFishingNet, iconScale: 1.0 },
+  { id: "topHat", name: "Top hat", emoji: "🎩", anchor: "head", front: paintTopHat, iconScale: 0.9 },
+  { id: "wizard", name: "Wizard hat", emoji: "🧙", anchor: "head", front: paintWizardHat, iconScale: 0.7 },
+];
+
+// paint one pass of a costume onto a wearer, using the anchors from costumeFit()
+function paintWorn(costume, fit, behind) {
+  const a = fit[costume.anchor];
+  const paint = behind ? costume.back : costume.front;
+  if (paint) { ctx.save(); ctx.translate(a.x, a.y); paint(a.w, fit.wob, a.h, fit); ctx.restore(); }
+  if (!behind && costume.extra) { ctx.save(); costume.extra(fit); ctx.restore(); }
+}
+// paint the same costume loose in the water, centred on the origin
+const LOOSE_FIT = { facing: "side", wob: 0 };
+function paintLoose(costume, u) {
+  if (costume.loose) { ctx.save(); costume.loose(u); ctx.restore(); return; }
+  const s = u * costume.iconScale;
+  for (const paint of [costume.back, costume.front]) {
+    if (paint) { ctx.save(); paint(s, 0, s, LOOSE_FIT); ctx.restore(); }
+  }
+  if (costume.looseExtra) { ctx.save(); costume.looseExtra(u); ctx.restore(); }
+}
+
+// shared by fish and crabs: paint what the wearer has on, for one draw pass.
+// `behind` is the pass before the body, for garments that hang off the back.
+function drawWornCostume(wearer, behind) {
+  const c = wearer.costume;
+  if (!c) return;
+  if (behind ? !c.back : !(c.front || c.extra)) return;
+  ctx.save();
+  paintWorn(c, wearer.costumeFit(), behind);
+  ctx.restore();
+}
+
+const CLOTHES_MAX = 6;          // loose garments adrift or resting at once
+const GARMENT_REST_LIFE = 120;  // seconds on the sand before the tide takes it
+
+// a costume nobody is wearing: sinks, sways, and settles on the sand
+class Garment {
+  constructor(x, y, costume) {
+    this.x = x; this.y = y;
+    this.costume = costume;
+    this.size = 30;
+    this.vy = rand(11, 19);
+    this.wob = rand(0, TAU);
+    this.tilt = rand(-0.3, 0.3);
+    this.rest = 0;         // seconds spent settled on the sand
+    this.taken = false;    // a fish put it on — clear it out this frame
+  }
+  update(dt) {
+    this.wob += dt * 1.6;
+    if (this.y < FLOOR() - 10) {
+      this.x += Math.sin(this.wob) * 16 * dt;
+      this.y = Math.min(FLOOR() - 10, this.y + this.vy * dt);
+      this.tilt = Math.sin(this.wob * 0.8) * 0.3;
+    } else {
+      this.tilt = lerp(this.tilt, 0, Math.min(1, dt * 2));
+      this.rest += dt;
+    }
+    this.x = clamp(this.x, 16, W - 16);
+    return !this.taken && this.rest < GARMENT_REST_LIFE;
+  }
+  draw() {
+    const left = GARMENT_REST_LIFE - this.rest;
+    ctx.save();
+    ctx.globalAlpha = left < 6 ? clamp(left / 6, 0, 1) : 1;
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.tilt);
+    paintLoose(this.costume, this.size);
+    ctx.restore();
+  }
+}
+
+// a costume flutters down from the surface. The ambient drip stops once the
+// tank has enough lying about; the 👗 button pushes past that, up to a hard cap.
+function dropClothes(x, y, force = false) {
+  if (garments.length >= (force ? CLOTHES_MAX * 2 : CLOTHES_MAX)) return;
+  garments.push(new Garment(x, y, pick(COSTUMES)));
+  stats.clothesFallen++;
+}
+function addClothes() {
+  dropClothes(rand(70, W - 70), -24, true);
+  Sound.plop();
+}
+
+/* =========================================================================
    CRAB — scuttles along the sandy floor
    ========================================================================= */
 const CRAB_BIRTH_FOOD = 50;   // bits of food a crab eats before it lays an egg
@@ -1197,6 +1882,7 @@ class Crab {
     this.coolT = 0;           // seconds it keeps its shades on after a jump
     this.rollAngle = 0;       // cumulative rotation angle for baby-tomato rolling
     this.foodEaten = 0;       // fallen food eaten — enough births a new crab
+    this.costume = null;      // a costume it found lying on the sand
   }
   update(dt) {
     // grow from hatchling toward its destined adult size over ~a minute
@@ -1240,6 +1926,18 @@ class Crab {
       this.x = clamp(this.x, 30, W - 30);
       return;                 // single-mindedly chase the snack
     }
+    // no snack about? a bare crab will scuttle over to a costume instead
+    const garb = this.nearestGarment();
+    if (garb) {
+      this.pauseTimer = 0;
+      this.dir = garb.x >= this.x ? 1 : -1;
+      this.x += this.dir * this.speed * dt;
+      this.rollAngle += this.dir * this.speed * dt / 8;
+      stats.crabFeet += this.speed * dt;
+      if (Math.abs(garb.x - this.x) < 14) this.wear(garb);
+      this.x = clamp(this.x, 30, W - 30);
+      return;
+    }
     if (this.pauseTimer > 0) { this.pauseTimer -= dt; return; }
     this.x += this.dir * this.speed * dt;
     this.rollAngle += this.dir * this.speed * dt / 8;
@@ -1264,6 +1962,45 @@ class Crab {
       if (d < bd) { bd = d; best = f; }
     }
     return best;
+  }
+  // the nearest costume down in the crabs' patch, within scuttling range.
+  // Hatchlings stay undressed until they've grown into their shells.
+  nearestGarment() {
+    if (this.costume || this.growT < CRAB_GROW_TIME) return null;
+    let best = null, bd = 260;
+    for (const g of garments) {
+      if (g.taken || g.y < FLOOR() - 130) continue;   // still up in the fishes' water
+      const d = Math.abs(g.x - this.x);
+      if (d < bd) { bd = d; best = g; }
+    }
+    return best;
+  }
+  wear(g) {
+    if (g.taken || this.costume) return;
+    g.taken = true;
+    this.costume = g.costume;
+    stats.clothesWorn++;
+    spawnEmoji(this.x, this.y - 20, 2, g.costume.emoji);
+    spawnHearts(this.x, this.y - 8, 2, 120);
+    Sound.dressUp();
+  }
+  // where a garment hangs on a crab: it faces the viewer, so the anchors are
+  // symmetrical about the shell rather than nose-to-tail like a fish
+  costumeFit() {
+    const s = 16 * this.size;
+    return {
+      u: s * 2, wob: this.legPhase, facing: "front", limb: hsl(this.hue, 75, 45),
+      head:  { x: 0, y: -s * 1.18, w: s * 1.1, h: s * 1.1 },
+      hold:  { x: s * 0.86, y: -s * 0.52, w: s * 0.95, h: s * 0.95 },
+      neck:  { x: 0, y: -s * 0.45, w: s * 0.9, h: s * 0.9 },
+      waist: { x: 0, y: s * 0.05, w: s * 1.5, h: s * 1.5 },
+      ring:  { x: 0, y: -s * 0.05, w: s * 2.5, h: s * 1.4 },
+      body:  { x: 0, y: 0, w: s * 2.0, h: s * 1.4 },
+      back:  { x: -s * 0.35, y: -s * 0.2, w: s * 1.2, h: s * 1.2 },
+      nose:  { x: 0, y: -s * 0.28, w: s * 0.34, h: s * 0.34 },
+      eyes: [{ x: -s * 0.3, y: -s * 0.95, r: s * 0.16 },
+             { x: s * 0.3, y: -s * 0.95, r: s * 0.16 }],
+    };
   }
   eatFood(f) {
     if (f.dead) return;
@@ -1340,6 +2077,7 @@ class Crab {
     ctx.save();
     ctx.translate(this.x, y + yOff);
     ctx.rotate(tilt);
+    drawWornCostume(this, true);
     const legY = Math.sin(this.legPhase) * 2;
     ctx.strokeStyle = hsl(hue, 70, 35);
     ctx.lineWidth = 2.2;
@@ -1384,6 +2122,7 @@ class Crab {
       ctx.beginPath(); ctx.arc(-s * 0.36, -s * 0.98, s * 0.05, 0, TAU); ctx.fill();
       ctx.beginPath(); ctx.arc(s * 0.24, -s * 0.98, s * 0.05, 0, TAU); ctx.fill();
     }
+    drawWornCostume(this, false);
     // parachute — a billowing canopy on strings while floating down
     if (this.floating) {
       const cw = s * 2.4, cy = -s * 3.4;
@@ -2666,6 +3405,12 @@ function removeFishAt(i) {
     spawnEmoji(f.x, f.y, 3, "💥");
     Sound.poof();
   }
+  // a costume outlives its wearer — starved or gulped down, the clothes come
+  // loose wherever the fish ended up, for somebody else to find
+  if (f.costume) {
+    garments.push(new Garment(f.x, f.y, f.costume));
+    stats.clothesDropped++;
+  }
   fishes.splice(i, 1);
   fishById.delete(f.id);
   for (const o of fishes) { o.friends.delete(f.id); o.enemies.delete(f.id); }
@@ -2820,6 +3565,7 @@ function drawHoverHighlights() {
   } else {
     traits.push("🐢");   // the turtle wears its own badge
   }
+  if (selected.costume) traits.push(selected.costume.emoji);   // found, not inherited
   ctx.font = "bold 20px -apple-system, sans-serif";
   ctx.fillText(selected.name, cx, ly - 66);
   ctx.font = "16px -apple-system, sans-serif";
@@ -2984,6 +3730,7 @@ function drawRave() {
 let last = 0;
 let bubbleSpawn = 0;
 let autoFeedTimer = rand(6, 12);
+let clothesTimer = rand(12, 25);   // countdown to the next costume drifting in
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0);
   last = now;
@@ -3006,6 +3753,8 @@ function frame(now) {
   for (let i = fishes.length - 1; i >= 0; i--) if (fishes[i].dead) removeFishAt(i);
   foods.forEach(f => f.update(dt));
   for (let i = foods.length - 1; i >= 0; i--) if (foods[i].dead) foods.splice(i, 1);
+  // loose costumes: gone once somebody wears one, or once the tide takes it
+  for (let i = garments.length - 1; i >= 0; i--) if (!garments[i].update(dt)) garments.splice(i, 1);
   for (let i = bubbles.length - 1; i >= 0; i--) if (!bubbles[i].update(dt)) { bubbles.splice(i, 1); stats.bubblesPopped++; }  // popped at the surface
   for (let i = hearts.length - 1; i >= 0; i--) if (!hearts[i].update(dt)) hearts.splice(i, 1);
   for (let i = chomps.length - 1; i >= 0; i--) if (!chomps[i].update(dt)) chomps.splice(i, 1);
@@ -3031,6 +3780,13 @@ function frame(now) {
     }
   }
 
+  // now and then a costume flutters down from the surface for the fish to find
+  clothesTimer -= dt;
+  if (clothesTimer <= 0) {
+    clothesTimer = rand(30, 65);
+    dropClothes(rand(70, W - 70), -24);
+  }
+
   // --- draw ---
   drawBackground(dt);
   drawLure();                                // sparkly surface light behind the fish
@@ -3038,6 +3794,7 @@ function frame(now) {
   visitors.forEach(v => v.draw());           // whales/jellies drift behind plants
   bubbles.forEach(b => b.draw());
   foods.forEach(f => f.draw());
+  garments.forEach(g => g.draw());
   sandParticles.forEach(p => p.draw());
   seahorses.forEach(s => s.draw());
   if (turtle) turtle.draw();                  // the turtle drifts among the fish
@@ -3101,6 +3858,7 @@ document.getElementById("bFish").addEventListener("click", addFish);
 document.getElementById("bCrab").addEventListener("click", addCrab);
 document.getElementById("bHorse").addEventListener("click", addSeahorse);
 document.getElementById("bPlant").addEventListener("click", addPlant);
+document.getElementById("bClothes").addEventListener("click", addClothes);
 const DAY_MODES = ["cycle", "day", "night"];
 const DAY_ICONS = { cycle: "🌗", day: "☀️", night: "🌙" };
 document.getElementById("bDay").addEventListener("click", (e) => {
@@ -3147,6 +3905,9 @@ const STAT_GROUPS = [
   { tab: "🌊", title: "Tank", rows: [
     { label: "🏰 Castle visits", get: () => stats.castleVisits },
     { label: "💰 Treasures found", get: () => stats.treasures },
+    { label: "🩰 Costumes drifted in", get: () => stats.clothesFallen },
+    { label: "👗 Costumes put on", get: () => stats.clothesWorn },
+    { label: "🧺 Costumes left behind", get: () => stats.clothesDropped },
     { label: "🫧 Bubbles popped", get: () => stats.bubblesPopped },
     { label: "✨ Shiny lights appeared", get: () => stats.shinies },
     { label: "🌱 Total seaweed length", get: () => (totalSeaweed() / PX_PER_FT).toFixed(1) + " ft" },
