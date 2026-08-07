@@ -39,12 +39,22 @@ Reading top to bottom, the file is laid out as:
    - `Sound` — an IIFE wrapping the WebAudio bits (starts muted/locked).
    - **Genetics**: `randomGenes()`, `breed()`, `BODY_SHAPES`/`TAILS`/`PATTERNS`.
      Fish traits (glow, bubbles, horn, whiskers, eyelashes, …) live in genes.
-   - **Entity arrays**: `fishes`, `crabs`, `seahorses`, `foods`, `bubbles`,
-     `hearts`, `decorations`, `castles`, plus `fishById` and `nextId`.
+   - **Entity arrays**: `fishes`, `crabs`, `seahorses`, `foods`, `garments`,
+     `bubbles`, `hearts`, `decorations`, `castles`, plus `fishById` and
+     `nextId`.
    - **Classes**, each with `update(dt)` and `draw()`: `Fish` (by far the
-     biggest), `Food`, `Crab`, `Seahorse`, `Turtle`, `Bubble`, `Heart`,
-     `Plant`, `Rock`, `Castle`, `Chest`, and transient `visitors` (`Whale`,
-     `Jellyfish`, `Penguin`) triggered by `triggerSurprise()`.
+     biggest), `Food`, `Garment`, `Crab`, `Seahorse`, `Turtle`, `Bubble`,
+     `Heart`, `Plant`, `Rock`, `Castle`, `Chest`, and transient `visitors`
+     (`Whale`, `Jellyfish`, `Penguin`) triggered by `triggerSurprise()`.
+   - **Clothes** (the `CLOTHES` section): `COSTUMES` is the dressing-up box.
+     See the section comment for how a costume is put together — the short
+     version is that each entry names an `anchor` on the wearer's body and
+     supplies `front`/`back` paint functions, and every wearer implements
+     `costumeFit()` to say where its own anchors are. A wearer holds one
+     `costume` (or `null`); this is deliberately *not* a gene, so it is never
+     inherited. Fish take garments in open water, crabs take whatever sinks
+     below `FLOOR() - 130`, and `removeFishAt()` drops a dead fish's costume
+     back into the tank.
    - **Relationships** (friends/enemies) are `Set`s of entity `id`s stored on
      each fish *and* on the single `turtle`. `fishById` maps every id (fish +
      turtle) to its object, so highlight/selection code can resolve them. The

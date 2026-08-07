@@ -20,7 +20,7 @@ The live version is published to GitHub Pages automatically on every push to
 - Use the toolbar along the bottom to:
   - 🍤 feed the fish
   - 🐟 add a fish &nbsp; 🦀 add a crab &nbsp; 🐴 add a seahorse
-  - 🌱 plant seaweed
+  - 🌱 plant seaweed &nbsp; 👗 drop a costume
   - 🌗 change the day/night setting — cycle, always day, or always night
   - 📜 open the "what's new" changelog
   - 🔊 toggle sound
@@ -34,6 +34,9 @@ screen.
 - Procedurally generated fish, each with its own colour, size, and traits
   (glow, bubbles, horns, whiskers, eyelashes, and more).
 - Fish relationships, hunger, and the occasional predator.
+- Costumes that drift down from the surface — a tutu, a top hat, a snorkel, a
+  pirate hat and more. Fish catch them in open water and crabs claim whatever
+  sinks to the sand; when a dressed-up fish dies, its costume comes loose again.
 - A full day/night cycle with a drifting sky, stars, and a moon after dark.
   Glowing fish shine brightest at night.
 - Growing seaweed, crabs, seahorses, and a castle for fish to hide in.
